@@ -38,3 +38,23 @@ export async function deletePerformance(performanceId) {
     throw new Error("공연 기록 삭제에 실패했습니다.");
   }
 }
+
+export async function parseTicketText(rawText) {
+  const res = await fetch(`${API_BASE_URL}/performances/parse-ticket`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ raw_text: rawText }),
+  });
+  if (!res.ok) {
+    throw new Error("티켓 텍스트 분석에 실패했습니다.");
+  }
+  return res.json();
+}
+
+export async function fetchVenues() {
+  const res = await fetch(`${API_BASE_URL}/venues/`);
+  if (!res.ok) {
+    throw new Error("공연장 목록을 불러오지 못했습니다.");
+  }
+  return res.json();
+}

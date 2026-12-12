@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
+import Tesseract from "tesseract.js";
 import {
   createPerformance,
   deletePerformance,
   fetchAnnualSummary,
   fetchPerformances,
+  parseTicketText,
+  fetchVenues,
 } from "./api/archiveApi";
 import "./App.css";
 
@@ -47,19 +50,31 @@ function App() {
   // 기록 추가 폼 상태
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [form, setForm] = useState(INITIAL_FORM);
+  const [customCategory, setCustomCategory] = useState("");
   const [expenses, setExpenses] = useState(INITIAL_EXPENSES);
   const [submitting, setSubmitting] = useState(false);
+
+  // 티켓 OCR 상태
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState(0);
+  const [ocrNotes, setOcrNotes] = useState([]);
+
+  // 공연장 목록 상태
+  const [venues, setVenues] = useState([]);
+  const [venueDropdownOpen, setVenueDropdownOpen] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const [summaryData, listData] = await Promise.all([
+      const [summaryData, listData, venueList] = await Promise.all([
         fetchAnnualSummary(year),
         fetchPerformances(year),
+        fetchVenues(),
       ]);
       setSummary(summaryData);
       setPerformances(listData);
+      setVenues(venueList);
     } catch (err) {
       setError(err.message || "서버 연결 중 오류가 발생했습니다.");
     } finally {
@@ -70,6 +85,21 @@ function App() {
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
+
+  const filteredVenues = venues.filter((v) => {
+    const keyword = form.venue_name.trim().toLowerCase().replace(/\s+/g, "");
+    if (!keyword) return true;
+    return v.name.toLowerCase().replace(/\s+/g, "").includes(keyword);
+  });
+
+  function handleSelectVenue(venue) {
+    setForm((prev) => ({
+      ...prev,
+      venue_name: venue.name,
+      venue_region: venue.region || prev.venue_region,
+    }));
+    setVenueDropdownOpen(false);
+  }
 
   function handleFormChange(e) {
     const { name, value } = e.target;
@@ -95,6 +125,67 @@ function App() {
     setExpenses((prev) => prev.filter((_, idx) => idx !== index));
   }
 
+async function handleTicketUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // 새 캡처 선택 시 기존 입력값과 지출 내역 초기화
+    setForm(INITIAL_FORM);
+    setExpenses(INITIAL_EXPENSES);
+    setOcrLoading(true);
+    setOcrProgress(0);
+    setOcrNotes([]);
+    setError("");
+
+    try {
+      const {
+        data: { text },
+      } = await Tesseract.recognize(file, "kor+eng", {
+        logger: (m) => {
+          if (m.status === "recognizing text") {
+            setOcrProgress(Math.round(m.progress * 100));
+          }
+        },
+      });
+
+      if (!text || !text.trim()) {
+        throw new Error("이미지에서 텍스트를 읽지 못했습니다. 직접 입력해 주세요.");
+      }
+
+      const parsed = await parseTicketText(text);
+
+      setForm({
+        category: parsed.category || "CONCERT",
+        title: parsed.title || "",
+        artist_or_work: parsed.artist_or_work || "",
+        visited_date: parsed.visited_date || INITIAL_FORM.visited_date,
+        venue_name: parsed.venue_name || "",
+        venue_region: parsed.venue_region || "서울",
+        seat_info: parsed.seat_info || "",
+        memo: "",
+      });
+
+      if (parsed.ticket_amount !== null && parsed.ticket_amount !== undefined) {
+        setExpenses([
+          {
+            expense_type: "TICKET",
+            amount: String(parsed.ticket_amount),
+            description: "티켓 예매",
+          },
+        ]);
+      } else {
+        setExpenses([{ expense_type: "TICKET", amount: "", description: "" }]);
+      }
+
+      setOcrNotes(parsed.confidence_notes || []);
+    } catch (err) {
+      setError(err.message || "티켓 이미지 인식 중 오류가 발생했습니다.");
+    } finally {
+      setOcrLoading(false);
+      e.target.value = "";
+    }
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
     setSubmitting(true);
@@ -108,11 +199,16 @@ function App() {
           amount: Number(exp.amount),
           description: exp.description.trim() || null,
         }));
+      
+      const resolvedCategory =
+        form.category === "OTHER"
+          ? customCategory.trim() || "기타"
+          : form.category;
 
       const payload = {
-        category: form.category,
+        category: resolvedCategory,
         title: form.title.trim(),
-        artist_or_work: form.artist_or_work.trim(),
+        artist_or_work: form.artist_or_work.trim() || null,
         visited_date: form.visited_date,
         venue_name: form.venue_name.trim() || null,
         venue_region: form.venue_region.trim() || "서울",
@@ -123,9 +219,9 @@ function App() {
 
       await createPerformance(payload);
 
-      // 입력한 연도가 현재 조회 중인 연도와 다르면 해당 연도로 자동 전환
       const savedYear = Number(form.visited_date.slice(0, 4));
       setForm(INITIAL_FORM);
+      setCustomCategory("");
       setExpenses(INITIAL_EXPENSES);
       setIsFormOpen(false);
 
@@ -170,7 +266,10 @@ function App() {
           <button
             type="button"
             className="primary-btn"
-            onClick={() => setIsFormOpen((prev) => !prev)}
+            onClick={() => {
+              setIsFormOpen((prev) => !prev);
+              setOcrNotes([]);
+            }}
           >
             {isFormOpen ? "닫기" : "+ 기록 추가"}
           </button>
@@ -187,22 +286,70 @@ function App() {
       {isFormOpen && (
         <section className="card form-card">
           <h2>새 관람/활동 기록 추가</h2>
+
+          {/* 티켓 스크린샷 OCR 자동 채우기 박스 */}
+          <div className="ocr-box">
+            <div className="ocr-box-top">
+              <div>
+                <strong>🎟️ 티켓 스크린샷으로 자동 채우기</strong>
+                <p className="ocr-hint">
+                  예매 내역 캡처를 올리면 공연명·날짜·좌석·결제금액 초안을 자동으로 채워줍니다. (예매번호/개인정보는 가리고 올려주세요)
+                </p>
+              </div>
+              <label className={`ocr-upload-btn ${ocrLoading ? "disabled" : ""}`}>
+                {ocrLoading ? `인식 중 (${ocrProgress}%)` : "캡처 선택"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleTicketUpload}
+                  disabled={ocrLoading}
+                  hidden
+                />
+              </label>
+            </div>
+
+            {ocrNotes.length > 0 && (
+              <ul className="ocr-notes">
+                {ocrNotes.map((note, idx) => (
+                  <li key={idx}>💡 {note}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+
           <form onSubmit={handleSubmit} className="record-form">
             <div className="form-grid">
-              <label className="field">
+              <div className="field">
                 <span>활동 유형 *</span>
                 <select
                   name="category"
                   value={form.category}
-                  onChange={handleFormChange}
+                  onChange={(e) => {
+                    handleFormChange(e);
+                    if (e.target.value !== "OTHER") {
+                      setCustomCategory("");
+                    }
+                  }}
                 >
                   {Object.entries(CATEGORY_LABELS).map(([key, label]) => (
                     <option key={key} value={key}>
                       {label}
                     </option>
                   ))}
+                  <option value="OTHER">기타 (직접 입력)</option>
                 </select>
-              </label>
+
+                {form.category === "OTHER" && (
+                  <input
+                    type="text"
+                    maxLength={30}
+                    placeholder="예: 팬미팅, 전시회, 무대인사"
+                    value={customCategory}
+                    onChange={(e) => setCustomCategory(e.target.value)}
+                    required
+                  />
+                )}
+              </div>
 
               <label className="field">
                 <span>관람 일자 *</span>
@@ -228,27 +375,82 @@ function App() {
               </label>
 
               <label className="field">
-                <span>아티스트/작품명 *</span>
+                <span>
+                  아티스트/작품명{" "}
+                  {form.category === "CONCERT" || form.category === "MUSICAL"
+                    ? "*"
+                    : "(선택)"}
+                </span>
                 <input
                   type="text"
                   name="artist_or_work"
-                  placeholder="예: DAY6"
+                  placeholder={
+                    form.category === "FESTIVAL"
+                      ? "비워두거나 대표 아티스트 입력"
+                      : "예: LUCY"
+                  }
                   value={form.artist_or_work}
                   onChange={handleFormChange}
-                  required
+                  required={
+                    form.category === "CONCERT" || form.category === "MUSICAL"
+                  }
                 />
               </label>
 
-              <label className="field">
-                <span>공연장/장소</span>
-                <input
-                  type="text"
-                  name="venue_name"
-                  placeholder="예: KSPO DOME"
-                  value={form.venue_name}
-                  onChange={handleFormChange}
-                />
-              </label>
+              <div className="field venue-autocomplete">
+                <label>공연장/장소</label>
+                <div className="venue-input-wrapper">
+                  <input
+                    type="text"
+                    placeholder="예: 화정, KSPO (직접 입력 또는 선택)"
+                    value={form.venue_name}
+                    onFocus={() => setVenueDropdownOpen(true)}
+                    onBlur={() => setVenueDropdownOpen(false)}
+                    onChange={(e) => {
+                      setForm({ ...form, venue_name: e.target.value });
+                      setVenueDropdownOpen(true);
+                    }}
+                  />
+                  {form.venue_name && (
+                    <button
+                      type="button"
+                      className="venue-clear-btn"
+                      aria-label="공연장 검색어 지우기"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setForm((prev) => ({ ...prev, venue_name: "" }));
+                        setVenueDropdownOpen(true);
+                      }}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+
+                {venueDropdownOpen && (
+                  <ul className="venue-dropdown">
+                    {filteredVenues.length > 0 ? (
+                      filteredVenues.map((v) => (
+                        <li
+                          key={v.name}
+                          className="venue-dropdown-item"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            handleSelectVenue(v);
+                          }}
+                        >
+                          <span className="venue-item-name">{v.name}</span>
+                          <span className="venue-item-region">{v.region}</span>
+                        </li>
+                      ))
+                    ) : (
+                      <li className="venue-dropdown-empty">
+                        목록에 없는 공연장입니다. 입력한 이름 그대로 새 장소로 등록됩니다.
+                      </li>
+                    )}
+                  </ul>
+                )}
+              </div>
 
               <label className="field">
                 <span>지역</span>
@@ -434,11 +636,15 @@ function App() {
                     </div>
                     <h3>{item.title}</h3>
                     <p className="meta">
-                      {item.artist_or_work}
-                      {item.venue
-                        ? ` · ${item.venue.name} (${item.venue.region})`
-                        : ""}
-                      {item.seat_info ? ` · ${item.seat_info}` : ""}
+                      {[
+                        item.artist_or_work,
+                        item.venue
+                          ? `${item.venue.name} (${item.venue.region})`
+                          : null,
+                        item.seat_info,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </p>
                     {item.memo && <p className="memo">"{item.memo}"</p>}
                     <div className="log-footer">
