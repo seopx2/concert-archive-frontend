@@ -5,8 +5,11 @@ import {
   deletePerformance,
   fetchAnnualSummary,
   fetchPerformances,
-  parseTicketText,
   fetchVenues,
+  loginUser,
+  parseTicketText,
+  signupUser,
+  updateNickname,
 } from "./api/archiveApi";
 import "./App.css";
 
@@ -41,10 +44,30 @@ const INITIAL_EXPENSES = [
 ];
 
 function App() {
+  // 인증 상태 (새로고침 시에도 유지)
+  const [authUser, setAuthUser] = useState(() => {
+    const token = localStorage.getItem("access_token");
+    const username = localStorage.getItem("username");
+    const nickname = localStorage.getItem("nickname");
+    return token && username
+      ? { token, username, nickname: nickname || username }
+      : null;
+  });
+  const [authMode, setAuthMode] = useState("login"); // "login" | "signup"
+  const [authForm, setAuthForm] = useState({ username: "", password: "" });
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState("");
+
+  // 닉네임 수정 상태
+  const [isEditingNickname, setIsEditingNickname] = useState(false);
+  const [nicknameInput, setNicknameInput] = useState("");
+  const [nicknameSaving, setNicknameSaving] = useState(false);
+
+  // 대시보드 & 목록 상태
   const [year, setYear] = useState(2026);
   const [summary, setSummary] = useState(null);
   const [performances, setPerformances] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   // 기록 추가 폼 상태
@@ -54,14 +77,27 @@ function App() {
   const [expenses, setExpenses] = useState(INITIAL_EXPENSES);
   const [submitting, setSubmitting] = useState(false);
 
+  // 공연장 검색 드롭다운 상태
+  const [venues, setVenues] = useState([]);
+  const [venueDropdownOpen, setVenueDropdownOpen] = useState(false);
+
   // 티켓 OCR 상태
   const [ocrLoading, setOcrLoading] = useState(false);
   const [ocrProgress, setOcrProgress] = useState(0);
   const [ocrNotes, setOcrNotes] = useState([]);
 
-  // 공연장 목록 상태
-  const [venues, setVenues] = useState([]);
-  const [venueDropdownOpen, setVenueDropdownOpen] = useState(false);
+  const handleLogout = useCallback((expiredMessage = "") => {
+    localStorage.removeItem("access_token");
+    localStorage.removeItem("username");
+    localStorage.removeItem("nickname");
+    setAuthUser(null);
+    setSummary(null);
+    setPerformances([]);
+    setIsFormOpen(false);
+    setIsEditingNickname(false);
+    setError("");
+    setAuthError(expiredMessage);
+  }, []);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -76,29 +112,76 @@ function App() {
       setPerformances(listData);
       setVenues(venueList);
     } catch (err) {
+      if (err.status === 401) {
+        handleLogout("로그인 세션이 만료되었습니다. 다시 로그인해 주세요.");
+        return;
+      }
       setError(err.message || "서버 연결 중 오류가 발생했습니다.");
     } finally {
       setLoading(false);
     }
-  }, [year]);
+  }, [year, handleLogout]);
 
   useEffect(() => {
+    if (!authUser) return;
     loadDashboard();
-  }, [loadDashboard]);
+  }, [authUser, loadDashboard]);
 
-  const filteredVenues = venues.filter((v) => {
-    const keyword = form.venue_name.trim().toLowerCase().replace(/\s+/g, "");
-    if (!keyword) return true;
-    return v.name.toLowerCase().replace(/\s+/g, "").includes(keyword);
-  });
+  async function handleAuthSubmit(e) {
+    e.preventDefault();
+    setAuthLoading(true);
+    setAuthError("");
 
-  function handleSelectVenue(venue) {
-    setForm((prev) => ({
-      ...prev,
-      venue_name: venue.name,
-      venue_region: venue.region || prev.venue_region,
-    }));
-    setVenueDropdownOpen(false);
+    try {
+      const payload = {
+        username: authForm.username.trim(),
+        password: authForm.password,
+      };
+      const data =
+        authMode === "signup"
+          ? await signupUser(payload)
+          : await loginUser(payload);
+
+      localStorage.setItem("access_token", data.access_token);
+      localStorage.setItem("username", data.username);
+      localStorage.setItem("nickname", data.nickname);
+
+      setAuthUser({
+        token: data.access_token,
+        username: data.username,
+        nickname: data.nickname,
+      });
+      setAuthForm({ username: "", password: "" });
+    } catch (err) {
+      setAuthError(err.message || "인증 처리 중 오류가 발생했습니다.");
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleNicknameSubmit(e) {
+    e.preventDefault();
+    const trimmed = nicknameInput.trim();
+    if (!trimmed) return;
+
+    setNicknameSaving(true);
+    setError("");
+    try {
+      const updated = await updateNickname(trimmed);
+      localStorage.setItem("nickname", updated.nickname);
+      setAuthUser((prev) =>
+        prev ? { ...prev, nickname: updated.nickname } : prev
+      );
+      setIsEditingNickname(false);
+    } catch (err) {
+      if (err.status === 401) {
+        handleLogout("로그인 세션이 만료되었습니다. 다시 로그인해 주세요.");
+        return;
+      }
+      setError(err.message || "닉네임 변경 중 오류가 발생했습니다.");
+    } finally {
+      setNicknameSaving(false);
+    }
   }
 
   function handleFormChange(e) {
@@ -125,12 +208,12 @@ function App() {
     setExpenses((prev) => prev.filter((_, idx) => idx !== index));
   }
 
-async function handleTicketUpload(e) {
+  async function handleTicketUpload(e) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // 새 캡처 선택 시 기존 입력값과 지출 내역 초기화
     setForm(INITIAL_FORM);
+    setCustomCategory("");
     setExpenses(INITIAL_EXPENSES);
     setOcrLoading(true);
     setOcrProgress(0);
@@ -149,7 +232,9 @@ async function handleTicketUpload(e) {
       });
 
       if (!text || !text.trim()) {
-        throw new Error("이미지에서 텍스트를 읽지 못했습니다. 직접 입력해 주세요.");
+        throw new Error(
+          "이미지에서 텍스트를 읽지 못했습니다. 직접 입력해 주세요."
+        );
       }
 
       const parsed = await parseTicketText(text);
@@ -199,7 +284,7 @@ async function handleTicketUpload(e) {
           amount: Number(exp.amount),
           description: exp.description.trim() || null,
         }));
-      
+
       const resolvedCategory =
         form.category === "OTHER"
           ? customCategory.trim() || "기타"
@@ -223,6 +308,7 @@ async function handleTicketUpload(e) {
       setForm(INITIAL_FORM);
       setCustomCategory("");
       setExpenses(INITIAL_EXPENSES);
+      setOcrNotes([]);
       setIsFormOpen(false);
 
       if (savedYear !== year) {
@@ -231,6 +317,10 @@ async function handleTicketUpload(e) {
         await loadDashboard();
       }
     } catch (err) {
+      if (err.status === 401) {
+        handleLogout("로그인 세션이 만료되었습니다. 다시 로그인해 주세요.");
+        return;
+      }
       setError(err.message || "기록 저장 중 오류가 발생했습니다.");
     } finally {
       setSubmitting(false);
@@ -243,12 +333,178 @@ async function handleTicketUpload(e) {
       await deletePerformance(performanceId);
       await loadDashboard();
     } catch (err) {
+      if (err.status === 401) {
+        handleLogout("로그인 세션이 만료되었습니다. 다시 로그인해 주세요.");
+        return;
+      }
       setError(err.message || "기록 삭제 중 오류가 발생했습니다.");
     }
   }
 
+  const filteredVenues = venues.filter((v) => {
+    const keyword = form.venue_name.trim().toLowerCase().replace(/\s+/g, "");
+    if (!keyword) return true;
+    return v.name.toLowerCase().replace(/\s+/g, "").includes(keyword);
+  });
+
+  function handleSelectVenue(venue) {
+    setForm((prev) => ({
+      ...prev,
+      venue_name: venue.name,
+      venue_region: venue.region || prev.venue_region,
+    }));
+    setVenueDropdownOpen(false);
+  }
+
+  // 비로그인 상태: 로그인 / 회원가입 화면 렌더링
+  if (!authUser) {
+    return (
+      <div className="auth-wrapper">
+        <div className="card auth-card">
+          <div className="auth-header">
+            <h1>공연 라이프 아카이브</h1>
+            <p className="subtitle">나의 관람 기록과 공연 소비 연말결산</p>
+          </div>
+
+          <div className="auth-tabs">
+            <button
+              type="button"
+              className={`auth-tab ${authMode === "login" ? "active" : ""}`}
+              onClick={() => {
+                setAuthMode("login");
+                setAuthError("");
+              }}
+            >
+              로그인
+            </button>
+            <button
+              type="button"
+              className={`auth-tab ${authMode === "signup" ? "active" : ""}`}
+              onClick={() => {
+                setAuthMode("signup");
+                setAuthError("");
+              }}
+            >
+              회원가입
+            </button>
+          </div>
+
+          {authError && <div className="error-box">⚠️ {authError}</div>}
+
+          <form onSubmit={handleAuthSubmit} className="auth-form">
+            <label className="field">
+              <span>아이디</span>
+              <input
+                type="text"
+                placeholder="아이디 입력 (2~30자)"
+                value={authForm.username}
+                onChange={(e) =>
+                  setAuthForm((prev) => ({ ...prev, username: e.target.value }))
+                }
+                minLength={2}
+                maxLength={30}
+                required
+              />
+            </label>
+
+            <label className="field">
+              <span>비밀번호</span>
+              <input
+                type="password"
+                placeholder="비밀번호 입력 (4자 이상)"
+                value={authForm.password}
+                onChange={(e) =>
+                  setAuthForm((prev) => ({ ...prev, password: e.target.value }))
+                }
+                minLength={4}
+                maxLength={100}
+                required
+              />
+            </label>
+
+            {authMode === "signup" && (
+              <p className="auth-notice">
+                이메일·연락처 등 개인정보 없이 아이디와 비밀번호만으로 가입되며,
+                입력한 아이디가 기본 닉네임으로 설정됩니다. (닉네임은 가입 후
+                자유롭게 변경 가능)
+              </p>
+            )}
+
+            <button
+              type="submit"
+              className="primary-btn auth-submit-btn"
+              disabled={authLoading}
+            >
+              {authLoading
+                ? "처리 중..."
+                : authMode === "signup"
+                ? "가입하고 시작하기"
+                : "로그인"}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  // 로그인 상태: 대시보드 및 기록 관리 화면
   return (
     <div className="container">
+      {/* 상단 사용자 계정 바 */}
+      <div className="user-bar">
+        {isEditingNickname ? (
+          <form onSubmit={handleNicknameSubmit} className="nickname-edit-form">
+            <input
+              type="text"
+              value={nicknameInput}
+              onChange={(e) => setNicknameInput(e.target.value)}
+              maxLength={30}
+              placeholder="새 닉네임 입력"
+              autoFocus
+              required
+            />
+            <button
+              type="submit"
+              className="secondary-btn"
+              disabled={nicknameSaving}
+            >
+              {nicknameSaving ? "저장 중..." : "저장"}
+            </button>
+            <button
+              type="button"
+              className="text-del-btn"
+              onClick={() => setIsEditingNickname(false)}
+            >
+              취소
+            </button>
+          </form>
+        ) : (
+          <div className="user-info">
+            <span className="user-nickname">
+              <strong>{authUser.nickname}</strong>님의 아카이브
+            </span>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                setNicknameInput(authUser.nickname);
+                setIsEditingNickname(true);
+              }}
+            >
+              닉네임 변경
+            </button>
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="text-del-btn"
+          onClick={() => handleLogout("")}
+        >
+          로그아웃
+        </button>
+      </div>
+
       <header className="header">
         <div>
           <h1>공연 라이프 아카이브</h1>
@@ -293,10 +549,13 @@ async function handleTicketUpload(e) {
               <div>
                 <strong>🎟️ 티켓 스크린샷으로 자동 채우기</strong>
                 <p className="ocr-hint">
-                  예매 내역 캡처를 올리면 공연명·날짜·좌석·결제금액 초안을 자동으로 채워줍니다. (예매번호/개인정보는 가리고 올려주세요)
+                  예매 내역 캡처를 올리면 공연명·날짜·좌석·결제금액 초안을
+                  자동으로 채워줍니다. (예매번호/개인정보는 가리고 올려주세요)
                 </p>
               </div>
-              <label className={`ocr-upload-btn ${ocrLoading ? "disabled" : ""}`}>
+              <label
+                className={`ocr-upload-btn ${ocrLoading ? "disabled" : ""}`}
+              >
                 {ocrLoading ? `인식 중 (${ocrProgress}%)` : "캡처 선택"}
                 <input
                   type="file"
@@ -398,7 +657,7 @@ async function handleTicketUpload(e) {
               </label>
 
               <div className="field venue-autocomplete">
-                <label>공연장/장소</label>
+                <span>공연장/장소</span>
                 <div className="venue-input-wrapper">
                   <input
                     type="text"
@@ -445,7 +704,8 @@ async function handleTicketUpload(e) {
                       ))
                     ) : (
                       <li className="venue-dropdown-empty">
-                        목록에 없는 공연장입니다. 입력한 이름 그대로 새 장소로 등록됩니다.
+                        목록에 없는 공연장입니다. 입력한 이름 그대로 새 장소로
+                        등록됩니다.
                       </li>
                     )}
                   </ul>
