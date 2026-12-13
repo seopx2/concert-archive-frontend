@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { loginUser, signupUser } from "../api/archiveApi";
+import ColdStartNotice from "./ColdStartNotice";
 
 function AuthScreen({ authError, onClearError, onSuccess }) {
   const [authMode, setAuthMode] = useState("login"); // "login" | "signup"
@@ -113,6 +114,7 @@ function AuthScreen({ authError, onClearError, onSuccess }) {
             className="primary-btn auth-submit-btn"
             disabled={authLoading}
           >
+            {authLoading && <ColdStartNotice />}
             {authLoading
               ? "처리 중..."
               : authMode === "signup"

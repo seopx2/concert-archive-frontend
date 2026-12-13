@@ -958,3 +958,46 @@ body {
 .text-edit-btn:hover {
   color: #4f46e5;
 }
+
+.cold-start-notice {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  text-align: left;
+}
+
+.cold-start-spinner {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border: 2px solid #cbd5e1;
+  border-top-color: #4f46e5;
+  border-radius: 50%;
+  flex-shrink: 0;
+  animation: cold-start-spin 0.8s linear infinite;
+}
+
+.cold-start-text strong {
+  display: block;
+  font-size: 13px;
+  color: #1e293b;
+  margin-bottom: 3px;
+}
+
+.cold-start-text p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #64748b;
+}
+
+@keyframes cold-start-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

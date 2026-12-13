@@ -12,6 +12,7 @@ import PerformanceForm from "./components/PerformanceForm";
 import PerformanceList from "./components/PerformanceList";
 import UserBar from "./components/UserBar";
 import "./App.css";
+import ColdStartNotice from "./components/ColdStartNotice";
 
 function App() {
   // 인증 상태 (새로고침 시에도 유지)
@@ -214,7 +215,10 @@ function App() {
       )}
 
       {loading ? (
-        <p className="loading">데이터를 불러오는 중...</p>
+        <>
+          <p className="loading">데이터를 불러오는 중...</p>
+          <ColdStartNotice />
+        </>
       ) : (
         <>
           <DashboardSummary year={year} summary={summary} />
