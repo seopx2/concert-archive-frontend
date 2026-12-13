@@ -129,6 +129,22 @@ export async function createPerformance(payload) {
   return res.json();
 }
 
+export async function updatePerformance(performanceId, payload) {
+  const res = await fetch(`${API_BASE_URL}/performances/${performanceId}`, {
+    method: "PATCH",
+    headers: getAuthHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const msg = await parseErrorMessage(
+      res,
+      "공연 기록 수정에 실패했습니다."
+    );
+    throw createHttpError(msg, res.status);
+  }
+  return res.json();
+}
+
 export async function deletePerformance(performanceId) {
   const res = await fetch(`${API_BASE_URL}/performances/${performanceId}`, {
     method: "DELETE",

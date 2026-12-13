@@ -11,9 +11,9 @@ import {
   parseTicketText,
   signupUser,
   updateNickname,
+  updatePerformance,
 } from "./api/archiveApi";
 import "./App.css";
-
 
 const EXPENSE_LABELS = {
   TICKET: "티켓비",
@@ -60,7 +60,7 @@ function App() {
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState("");
 
-  // 내 정보 등록 & 닉네임 수정 상태
+  // 내 정보 블록 & 닉네임 수정 상태
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [profile, setProfile] = useState(null);
   const [isEditingNickname, setIsEditingNickname] = useState(false);
@@ -70,12 +70,14 @@ function App() {
   // 대시보드 & 목록 상태
   const [year, setYear] = useState(2026);
   const [summary, setSummary] = useState(null);
+  const [chartMetric, setChartMetric] = useState("amount"); // "amount" | "count"
   const [performances, setPerformances] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  // 기록 추가 폼 상태
+  // 기록 추가 / 수정 겸용 폼 상태
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState(null); // null: 새 등록, number: 해당 ID 수정
   const [form, setForm] = useState(INITIAL_FORM);
   const [customCategory, setCustomCategory] = useState("");
   const [expenses, setExpenses] = useState(INITIAL_EXPENSES);
@@ -90,18 +92,32 @@ function App() {
   const [ocrProgress, setOcrProgress] = useState(0);
   const [ocrNotes, setOcrNotes] = useState([]);
 
-  const handleLogout = useCallback((expiredMessage = "") => {
-    localStorage.removeItem("access_token");
-    localStorage.removeItem("username");
-    localStorage.removeItem("nickname");
-    setAuthUser(null);
-    setSummary(null);
-    setPerformances([]);
+  const resetFormState = useCallback(() => {
+    setEditingId(null);
+    setForm(INITIAL_FORM);
+    setCustomCategory("");
+    setExpenses(INITIAL_EXPENSES);
+    setOcrNotes([]);
     setIsFormOpen(false);
-    setIsEditingNickname(false);
-    setError("");
-    setAuthError(expiredMessage);
   }, []);
+
+  const handleLogout = useCallback(
+    (expiredMessage = "") => {
+      localStorage.removeItem("access_token");
+      localStorage.removeItem("username");
+      localStorage.removeItem("nickname");
+      setAuthUser(null);
+      setProfile(null);
+      setSummary(null);
+      setPerformances([]);
+      resetFormState();
+      setIsProfileOpen(false);
+      setIsEditingNickname(false);
+      setError("");
+      setAuthError(expiredMessage);
+    },
+    [resetFormState]
+  );
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -178,6 +194,9 @@ function App() {
       setAuthUser((prev) =>
         prev ? { ...prev, nickname: updated.nickname } : prev
       );
+      setProfile((prev) =>
+        prev ? { ...prev, nickname: updated.nickname } : prev
+      );
       setIsEditingNickname(false);
     } catch (err) {
       if (err.status === 401) {
@@ -214,10 +233,44 @@ function App() {
     setExpenses((prev) => prev.filter((_, idx) => idx !== index));
   }
 
+  function handleEditClick(item) {
+    const isPresetCategory = Object.prototype.hasOwnProperty.call(
+      CATEGORY_LABELS,
+      item.category
+    );
+
+    setEditingId(item.id);
+    setForm({
+      category: isPresetCategory ? item.category : "OTHER",
+      title: item.title || "",
+      artist_or_work: item.artist_or_work || "",
+      visited_date: item.visited_date || INITIAL_FORM.visited_date,
+      venue_name: item.venue?.name || "",
+      venue_region: item.venue?.region || "서울",
+      seat_info: item.seat_info || "",
+      memo: item.memo || "",
+    });
+    setCustomCategory(isPresetCategory ? "" : item.category);
+    setExpenses(
+      item.expenses && item.expenses.length > 0
+        ? item.expenses.map((exp) => ({
+            expense_type: exp.expense_type,
+            amount: String(exp.amount),
+            description: exp.description || "",
+          }))
+        : INITIAL_EXPENSES
+    );
+    setOcrNotes([]);
+    setError("");
+    setIsFormOpen(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   async function handleTicketUpload(e) {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    setEditingId(null);
     setForm(INITIAL_FORM);
     setCustomCategory("");
     setExpenses(INITIAL_EXPENSES);
@@ -308,14 +361,14 @@ function App() {
         expenses: validExpenses,
       };
 
-      await createPerformance(payload);
+      if (editingId !== null) {
+        await updatePerformance(editingId, payload);
+      } else {
+        await createPerformance(payload);
+      }
 
       const savedYear = Number(form.visited_date.slice(0, 4));
-      setForm(INITIAL_FORM);
-      setCustomCategory("");
-      setExpenses(INITIAL_EXPENSES);
-      setOcrNotes([]);
-      setIsFormOpen(false);
+      resetFormState();
 
       if (savedYear !== year) {
         setYear(savedYear);
@@ -337,6 +390,9 @@ function App() {
     if (!window.confirm(`'${title}' 기록을 삭제할까요?`)) return;
     try {
       await deletePerformance(performanceId);
+      if (editingId === performanceId) {
+        resetFormState();
+      }
       await loadDashboard();
     } catch (err) {
       if (err.status === 401) {
@@ -583,8 +639,16 @@ function App() {
             type="button"
             className="primary-btn"
             onClick={() => {
-              setIsFormOpen((prev) => !prev);
-              setOcrNotes([]);
+              if (isFormOpen) {
+                resetFormState();
+              } else {
+                setEditingId(null);
+                setForm(INITIAL_FORM);
+                setCustomCategory("");
+                setExpenses(INITIAL_EXPENSES);
+                setOcrNotes([]);
+                setIsFormOpen(true);
+              }
             }}
           >
             {isFormOpen ? "닫기" : "+ 기록 추가"}
@@ -598,43 +662,49 @@ function App() {
         </div>
       )}
 
-      {/* 새 공연 기록 등록 폼 */}
+      {/* 공연 기록 등록 / 수정 폼 */}
       {isFormOpen && (
         <section className="card form-card">
-          <h2>새 관람/활동 기록 추가</h2>
+          <h2>
+            {editingId !== null
+              ? "관람/활동 기록 수정"
+              : "새 관람/활동 기록 추가"}
+          </h2>
 
-          {/* 티켓 스크린샷 OCR 자동 채우기 박스 */}
-          <div className="ocr-box">
-            <div className="ocr-box-top">
-              <div>
-                <strong>🎟️ 티켓 스크린샷으로 자동 채우기</strong>
-                <p className="ocr-hint">
-                  예매 내역 캡처를 올리면 공연명·날짜·좌석·결제금액 초안을
-                  자동으로 채워줍니다. (예매번호/개인정보는 가리고 올려주세요)
-                </p>
+          {/* 티켓 스크린샷 OCR 자동 채우기 박스 (새 등록 시에만 노출) */}
+          {editingId === null && (
+            <div className="ocr-box">
+              <div className="ocr-box-top">
+                <div>
+                  <strong>🎟️ 티켓 스크린샷으로 자동 채우기</strong>
+                  <p className="ocr-hint">
+                    예매 내역 캡처를 올리면 공연명·날짜·좌석·결제금액 초안을
+                    자동으로 채워줍니다. (예매번호/개인정보는 가리고 올려주세요)
+                  </p>
+                </div>
+                <label
+                  className={`ocr-upload-btn ${ocrLoading ? "disabled" : ""}`}
+                >
+                  {ocrLoading ? `인식 중 (${ocrProgress}%)` : "캡처 선택"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleTicketUpload}
+                    disabled={ocrLoading}
+                    hidden
+                  />
+                </label>
               </div>
-              <label
-                className={`ocr-upload-btn ${ocrLoading ? "disabled" : ""}`}
-              >
-                {ocrLoading ? `인식 중 (${ocrProgress}%)` : "캡처 선택"}
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleTicketUpload}
-                  disabled={ocrLoading}
-                  hidden
-                />
-              </label>
-            </div>
 
-            {ocrNotes.length > 0 && (
-              <ul className="ocr-notes">
-                {ocrNotes.map((note, idx) => (
-                  <li key={idx}>💡 {note}</li>
-                ))}
-              </ul>
-            )}
-          </div>
+              {ocrNotes.length > 0 && (
+                <ul className="ocr-notes">
+                  {ocrNotes.map((note, idx) => (
+                    <li key={idx}>💡 {note}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="record-form">
             <div className="form-grid">
@@ -865,12 +935,25 @@ function App() {
             </div>
 
             <div className="form-actions">
+              {editingId !== null && (
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={resetFormState}
+                >
+                  수정 취소
+                </button>
+              )}
               <button
                 type="submit"
                 className="primary-btn"
                 disabled={submitting}
               >
-                {submitting ? "저장 중..." : "기록 저장하기"}
+                {submitting
+                  ? "저장 중..."
+                  : editingId !== null
+                  ? "수정 내용 저장하기"
+                  : "기록 저장하기"}
               </button>
             </div>
           </form>
@@ -881,54 +964,247 @@ function App() {
         <p className="loading">데이터를 불러오는 중...</p>
       ) : (
         <>
-          {/* 1. 연말결산 핵심 요약 카드 */}
-          {summary && (
-            <section className="section">
-              <h2>📊 {year}년 요약</h2>
-              <div className="kpi-grid">
-                <div className="card">
-                  <span className="card-label">총 관람/활동 횟수</span>
-                  <strong className="card-value">{summary.total_count}회</strong>
-                </div>
-                <div className="card">
-                  <span className="card-label">연간 총 지출</span>
-                  <strong className="card-value">
-                    {summary.total_amount.toLocaleString()}원
-                  </strong>
-                </div>
-                <div className="card">
-                  <span className="card-label">최다 관람 아티스트</span>
-                  <strong className="card-value">
-                    {summary.top_artists[0]
-                      ? `${summary.top_artists[0].artist_or_work} (${summary.top_artists[0].count}회)`
-                      : "-"}
-                  </strong>
-                </div>
-                <div className="card">
-                  <span className="card-label">최다 방문 공연장</span>
-                  <strong className="card-value">
-                    {summary.top_venues[0]
-                      ? `${summary.top_venues[0].name} (${summary.top_venues[0].count}회)`
-                      : "-"}
-                  </strong>
-                </div>
-              </div>
+          {/* 1. 연말결산 대시보드 */}
+          {summary &&
+            (() => {
+              const avgAmount =
+                summary.total_count > 0
+                  ? Math.round(summary.total_amount / summary.total_count)
+                  : 0;
 
-              <div className="card expense-breakdown">
-                <h3>지출 항목별 합계</h3>
-                <div className="expense-chips">
-                  {Object.entries(summary.by_expense_type).map(
-                    ([type, amount]) => (
-                      <div key={type} className="expense-chip">
-                        <span>{EXPENSE_LABELS[type] || type}</span>
-                        <strong>{amount.toLocaleString()}원</strong>
+              const peakMonth = summary.by_month.reduce(
+                (best, cur) =>
+                  cur.amount > best.amount ||
+                  (cur.amount === best.amount && cur.count > best.count)
+                    ? cur
+                    : best,
+                { month: 0, count: 0, amount: 0 }
+              );
+
+              const maxMonthValue = Math.max(
+                ...summary.by_month.map((m) => m[chartMetric]),
+                1
+              );
+
+              return (
+                <section className="section">
+                  <h2>📊 {year}년 연말결산 대시보드</h2>
+
+                  {/* 핵심 지표 KPI 4종 */}
+                  <div className="kpi-grid">
+                    <div className="card">
+                      <span className="card-label">총 관람/활동 횟수</span>
+                      <strong className="card-value">
+                        {summary.total_count}회
+                      </strong>
+                    </div>
+                    <div className="card">
+                      <span className="card-label">연간 총 지출</span>
+                      <strong className="card-value">
+                        {summary.total_amount.toLocaleString()}원
+                      </strong>
+                    </div>
+                    <div className="card">
+                      <span className="card-label">1회 평균 지출</span>
+                      <strong className="card-value">
+                        {avgAmount.toLocaleString()}원
+                      </strong>
+                    </div>
+                    <div className="card">
+                      <span className="card-label">최다 지출 월</span>
+                      <strong className="card-value">
+                        {peakMonth.month > 0 &&
+                        (peakMonth.amount > 0 || peakMonth.count > 0)
+                          ? `${peakMonth.month}월 (${peakMonth.count}회)`
+                          : "-"}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {/* 월별 관람·지출 추이 막대 그래프 */}
+                  <div className="card dashboard-block">
+                    <div className="block-header">
+                      <div>
+                        <h3>월별 추이 (1월 ~ 12월)</h3>
+                        <p className="block-sub">
+                          막대에 마우스를 올리면 해당 월의 횟수와 금액을 함께
+                          볼 수 있습니다.
+                        </p>
                       </div>
-                    )
-                  )}
-                </div>
-              </div>
-            </section>
-          )}
+                      <div className="metric-toggle">
+                        <button
+                          type="button"
+                          className={`metric-btn ${
+                            chartMetric === "amount" ? "active" : ""
+                          }`}
+                          onClick={() => setChartMetric("amount")}
+                        >
+                          지출 금액
+                        </button>
+                        <button
+                          type="button"
+                          className={`metric-btn ${
+                            chartMetric === "count" ? "active" : ""
+                          }`}
+                          onClick={() => setChartMetric("count")}
+                        >
+                          관람 횟수
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="monthly-chart">
+                      {summary.by_month.map((m) => {
+                        const val = m[chartMetric];
+                        const heightPercent =
+                          val > 0
+                            ? Math.max(
+                                Math.round((val / maxMonthValue) * 100),
+                                8
+                              )
+                            : 3;
+
+                        const formattedLabel =
+                          val === 0
+                            ? ""
+                            : chartMetric === "amount"
+                            ? val >= 10000
+                              ? `${(val / 10000).toFixed(
+                                  val % 10000 === 0 ? 0 : 1
+                                )}만`
+                              : `${val.toLocaleString()}`
+                            : `${val}회`;
+
+                        return (
+                          <div
+                            key={m.month}
+                            className="month-col"
+                            title={`${m.month}월: ${m.count}회 / ${m.amount.toLocaleString()}원`}
+                          >
+                            <span className="month-val">{formattedLabel}</span>
+                            <div className="month-bar-track">
+                              <div
+                                className={`month-bar-fill ${
+                                  val > 0 ? "has-data" : ""
+                                }`}
+                                style={{ height: `${heightPercent}%` }}
+                              />
+                            </div>
+                            <span className="month-label">{m.month}월</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 지출 항목별 비중 & 합계 */}
+                  <div className="card dashboard-block">
+                    <div className="block-header">
+                      <h3>지출 항목별 비중</h3>
+                      <span className="block-sub">
+                        티켓비 vs 부대비용(교통·굿즈·식음료) 비율
+                      </span>
+                    </div>
+                    <div className="expense-bars">
+                      {Object.entries(summary.by_expense_type).map(
+                        ([type, amount]) => {
+                          const percent =
+                            summary.total_amount > 0
+                              ? Math.round(
+                                  (amount / summary.total_amount) * 100
+                                )
+                              : 0;
+                          return (
+                            <div key={type} className="expense-bar-row">
+                              <div className="expense-bar-info">
+                                <span className="expense-bar-name">
+                                  {EXPENSE_LABELS[type] || type}
+                                </span>
+                                <span className="expense-bar-meta">
+                                  <strong>{amount.toLocaleString()}원</strong> (
+                                  {percent}%)
+                                </span>
+                              </div>
+                              <div className="expense-progress-track">
+                                <div
+                                  className="expense-progress-fill"
+                                  style={{ width: `${percent}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        }
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 최다 관람 아티스트 & 최다 방문 공연장 TOP 3 */}
+                  <div className="ranking-grid">
+                    <div className="card">
+                      <h3 className="ranking-title">
+                        🎤 최다 관람 아티스트 TOP 3
+                      </h3>
+                      {summary.top_artists.length === 0 ? (
+                        <p className="empty">아티스트 기록이 없습니다.</p>
+                      ) : (
+                        <ol className="ranking-list">
+                          {summary.top_artists.map((item, idx) => (
+                            <li
+                              key={item.artist_or_work}
+                              className="ranking-item"
+                            >
+                              <div className="ranking-left">
+                                <span className={`rank-badge rank-${idx + 1}`}>
+                                  {idx + 1}
+                                </span>
+                                <span className="ranking-name">
+                                  {item.artist_or_work}
+                                </span>
+                              </div>
+                              <strong className="ranking-count">
+                                {item.count}회
+                              </strong>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </div>
+
+                    <div className="card">
+                      <h3 className="ranking-title">
+                        🏟️ 최다 방문 공연장 TOP 3
+                      </h3>
+                      {summary.top_venues.length === 0 ? (
+                        <p className="empty">공연장 기록이 없습니다.</p>
+                      ) : (
+                        <ol className="ranking-list">
+                          {summary.top_venues.map((item, idx) => (
+                            <li key={item.venue_id} className="ranking-item">
+                              <div className="ranking-left">
+                                <span className={`rank-badge rank-${idx + 1}`}>
+                                  {idx + 1}
+                                </span>
+                                <span className="ranking-name">
+                                  {item.name}
+                                </span>
+                              </div>
+                              <div className="ranking-right">
+                                <span className="venue-item-region">
+                                  {item.region}
+                                </span>
+                                <strong className="ranking-count">
+                                  {item.count}회
+                                </strong>
+                              </div>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </div>
+                  </div>
+                </section>
+              );
+            })()}
 
           {/* 2. 공연 기록 목록 */}
           <section className="section">
@@ -945,6 +1221,13 @@ function App() {
                       </span>
                       <div className="log-top-right">
                         <span className="date">{item.visited_date}</span>
+                        <button
+                          type="button"
+                          className="text-edit-btn"
+                          onClick={() => handleEditClick(item)}
+                        >
+                          수정
+                        </button>
                         <button
                           type="button"
                           className="text-del-btn"
