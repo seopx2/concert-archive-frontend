@@ -90,12 +90,16 @@ function AuthScreen({ authError, onClearError, onSuccess }) {
             <span>비밀번호</span>
             <input
               type="password"
-              placeholder="비밀번호 입력 (4자 이상)"
+              placeholder={
+                authMode === "signup"
+                  ? "비밀번호 입력 (8자 이상)"
+                  : "비밀번호 입력"
+              }
               value={authForm.password}
               onChange={(e) =>
                 setAuthForm((prev) => ({ ...prev, password: e.target.value }))
               }
-              minLength={4}
+              minLength={authMode === "signup" ? 8 : 4}
               maxLength={100}
               required
             />
