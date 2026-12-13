@@ -71,6 +71,17 @@ export async function updateNickname(nickname) {
   return res.json();
 }
 
+export async function fetchMyProfile() {
+  const res = await fetch(`${API_BASE_URL}/auth/me`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    const msg = await parseErrorMessage(res, "내 정보를 불러오지 못했습니다.");
+    throw createHttpError(msg, res.status);
+  }
+  return res.json();
+}
+
 // --- 공연 기록 & 통계 API ---
 
 export async function fetchAnnualSummary(year) {

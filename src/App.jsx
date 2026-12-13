@@ -4,6 +4,7 @@ import {
   createPerformance,
   deletePerformance,
   fetchAnnualSummary,
+  fetchMyProfile,
   fetchPerformances,
   fetchVenues,
   loginUser,
@@ -12,6 +13,7 @@ import {
   updateNickname,
 } from "./api/archiveApi";
 import "./App.css";
+
 
 const EXPENSE_LABELS = {
   TICKET: "티켓비",
@@ -58,7 +60,9 @@ function App() {
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState("");
 
-  // 닉네임 수정 상태
+  // 내 정보 등록 & 닉네임 수정 상태
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [profile, setProfile] = useState(null);
   const [isEditingNickname, setIsEditingNickname] = useState(false);
   const [nicknameInput, setNicknameInput] = useState("");
   const [nicknameSaving, setNicknameSaving] = useState(false);
@@ -103,14 +107,16 @@ function App() {
     setLoading(true);
     setError("");
     try {
-      const [summaryData, listData, venueList] = await Promise.all([
+      const [summaryData, listData, venueList, profileData] = await Promise.all([
         fetchAnnualSummary(year),
         fetchPerformances(year),
         fetchVenues(),
+        fetchMyProfile(),
       ]);
       setSummary(summaryData);
       setPerformances(listData);
       setVenues(venueList);
+      setProfile(profileData);
     } catch (err) {
       if (err.status === 401) {
         handleLogout("로그인 세션이 만료되었습니다. 다시 로그인해 주세요.");
@@ -452,49 +458,21 @@ function App() {
     <div className="container">
       {/* 상단 사용자 계정 바 */}
       <div className="user-bar">
-        {isEditingNickname ? (
-          <form onSubmit={handleNicknameSubmit} className="nickname-edit-form">
-            <input
-              type="text"
-              value={nicknameInput}
-              onChange={(e) => setNicknameInput(e.target.value)}
-              maxLength={30}
-              placeholder="새 닉네임 입력"
-              autoFocus
-              required
-            />
-            <button
-              type="submit"
-              className="secondary-btn"
-              disabled={nicknameSaving}
-            >
-              {nicknameSaving ? "저장 중..." : "저장"}
-            </button>
-            <button
-              type="button"
-              className="text-del-btn"
-              onClick={() => setIsEditingNickname(false)}
-            >
-              취소
-            </button>
-          </form>
-        ) : (
-          <div className="user-info">
-            <span className="user-nickname">
-              <strong>{authUser.nickname}</strong>님의 아카이브
-            </span>
-            <button
-              type="button"
-              className="link-btn"
-              onClick={() => {
-                setNicknameInput(authUser.nickname);
-                setIsEditingNickname(true);
-              }}
-            >
-              닉네임 변경
-            </button>
-          </div>
-        )}
+        <div className="user-info">
+          <span className="user-nickname">
+            <strong>{authUser.nickname}</strong>님의 아카이브
+          </span>
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => {
+              setIsProfileOpen((prev) => !prev);
+              setIsEditingNickname(false);
+            }}
+          >
+            {isProfileOpen ? "내 정보 닫기" : "내 정보"}
+          </button>
+        </div>
 
         <button
           type="button"
@@ -504,6 +482,88 @@ function App() {
           로그아웃
         </button>
       </div>
+
+      {/* 내 정보 카드 블록 */}
+      {isProfileOpen && (
+        <section className="card profile-card">
+          <div className="profile-header">
+            <h3>👤 내 계정 정보</h3>
+          </div>
+          <div className="profile-grid">
+            <div className="profile-item">
+              <span className="profile-label">아이디</span>
+              <strong className="profile-value">
+                {profile?.username || authUser.username}
+              </strong>
+            </div>
+
+            <div className="profile-item">
+              <span className="profile-label">현재 닉네임</span>
+              {isEditingNickname ? (
+                <form
+                  onSubmit={handleNicknameSubmit}
+                  className="nickname-edit-form"
+                >
+                  <input
+                    type="text"
+                    value={nicknameInput}
+                    onChange={(e) => setNicknameInput(e.target.value)}
+                    maxLength={30}
+                    placeholder="새 닉네임 입력"
+                    autoFocus
+                    required
+                  />
+                  <div className="nickname-edit-actions">
+                    <button
+                      type="submit"
+                      className="secondary-btn"
+                      disabled={nicknameSaving}
+                    >
+                      {nicknameSaving ? "저장 중..." : "저장"}
+                    </button>
+                    <button
+                      type="button"
+                      className="nickname-cancel-btn"
+                      aria-label="닉네임 변경 취소"
+                      title="취소"
+                      onClick={() => setIsEditingNickname(false)}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="profile-nickname-row">
+                  <strong className="profile-value">{authUser.nickname}</strong>
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => {
+                      setNicknameInput(authUser.nickname);
+                      setIsEditingNickname(true);
+                    }}
+                  >
+                    변경
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="profile-item">
+              <span className="profile-label">가입일</span>
+              <strong className="profile-value">
+                {profile?.created_at
+                  ? new Date(profile.created_at).toLocaleDateString("ko-KR", {
+                      year: "numeric",
+                      month: "long",
+                      day: "numeric",
+                    })
+                  : "-"}
+              </strong>
+            </div>
+          </div>
+        </section>
+      )}
 
       <header className="header">
         <div>
