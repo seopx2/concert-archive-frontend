@@ -28,6 +28,8 @@ function App() {
 
   // 하단 4탭 상태: "home" | "log" | "report" | "my"
   const [activeTab, setActiveTab] = useState("home");
+  
+  const [zoomedRegionId, setZoomedRegionId] = useState(null);
 
   // 대시보드 & 목록 상태
   const [year, setYear] = useState("ALL"); // "ALL" | number
@@ -46,6 +48,11 @@ function App() {
     setIsFormOpen(false);
   }, []);
 
+  const openCreateForm = useCallback(() => {
+    setEditingItem(null);
+    setIsFormOpen(true);
+    }, []);
+
   const handleLogout = useCallback(
     (expiredMessage = "") => {
       localStorage.removeItem("access_token");
@@ -59,6 +66,7 @@ function App() {
       closeForm();
       setError("");
       setAuthError(expiredMessage);
+      setZoomedRegionId(null);
     },
     [closeForm]
   );
@@ -207,12 +215,14 @@ function App() {
                 nickname={authUser.nickname}
                 year={year}
                 availableYears={availableYears}
-                onYearChange={setYear}
-                performances={performances}
-                onOpenCreate={() => {
-                  setEditingItem(null);
-                  setIsFormOpen(true);
+                onYearChange={(nextYear) => {
+                  setZoomedRegionId(null);
+                  setYear(nextYear);
                 }}
+                performances={performances}
+                onOpenCreate={openCreateForm}
+                zoomedRegionId={zoomedRegionId}
+                onZoomRegionChange={setZoomedRegionId}
               />
             )}
 
