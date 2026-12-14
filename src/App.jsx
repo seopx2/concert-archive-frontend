@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   deletePerformance,
   fetchAnnualSummary,
@@ -29,9 +29,10 @@ function App() {
   // 하단 4탭 상태: "home" | "log" | "report" | "my"
   const [activeTab, setActiveTab] = useState("home");
 
-  const [year, setYear] = useState(2026);
+  // 대시보드 & 목록 상태
+  const [year, setYear] = useState("ALL"); // "ALL" | number
+  const [allPerformances, setAllPerformances] = useState([]);
   const [summary, setSummary] = useState(null);
-  const [performances, setPerformances] = useState([]);
   const [venues, setVenues] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -53,7 +54,7 @@ function App() {
       setAuthUser(null);
       setProfile(null);
       setSummary(null);
-      setPerformances([]);
+      setAllPerformances([]);
       setActiveTab("home");
       closeForm();
       setError("");
@@ -66,18 +67,43 @@ function App() {
     handleLogout("로그인 세션이 만료되었습니다. 다시 로그인해 주세요.");
   }, [handleLogout]);
 
+  const currentYear = new Date().getFullYear();
+
+  // 사용자가 실제로 등록한 기록에서 연도 목록 추출 (최신순)
+  const availableYears = useMemo(() => {
+    const yearSet = new Set(
+      allPerformances
+        .map((item) => Number(String(item.visited_date || "").slice(0, 4)))
+        .filter((y) => !Number.isNaN(y) && y > 0)
+    );
+    const sorted = Array.from(yearSet).sort((a, b) => b - a);
+    return sorted.length > 0 ? sorted : [currentYear];
+  }, [allPerformances, currentYear]);
+
+  // REPORT 탭에서 사용할 유효 숫자 연도
+  const reportYear =
+    year === "ALL" || !availableYears.includes(year)
+      ? availableYears[0]
+      : year;
+
+  // HOME과 LOG 탭에 보여줄 연도 필터링된 기록
+  const performances = useMemo(() => {
+    if (year === "ALL") return allPerformances;
+    return allPerformances.filter(
+      (item) => Number(String(item.visited_date || "").slice(0, 4)) === year
+    );
+  }, [allPerformances, year]);
+  
   const loadDashboard = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const [summaryData, listData, venueList, profileData] = await Promise.all([
-        fetchAnnualSummary(year),
-        fetchPerformances(year),
+      const [listData, venueList, profileData] = await Promise.all([
+        fetchPerformances(), // 전체 연도 기록 조회
         fetchVenues(),
         fetchMyProfile(),
       ]);
-      setSummary(summaryData);
-      setPerformances(listData);
+      setAllPerformances(listData);
       setVenues(venueList);
       setProfile(profileData);
     } catch (err) {
@@ -89,7 +115,17 @@ function App() {
     } finally {
       setLoading(false);
     }
-  }, [year, handleSessionExpired]);
+  }, [handleSessionExpired]);
+
+  // REPORT 탭 진입 시 또는 reportYear 변경 시 해당 연도 결산 통계 조회
+  useEffect(() => {
+    if (!authUser) return;
+    fetchAnnualSummary(reportYear)
+      .then(setSummary)
+      .catch((err) => {
+        if (err.status === 401) handleSessionExpired();
+      });
+  }, [authUser, reportYear, allPerformances.length, handleSessionExpired]);
 
   useEffect(() => {
     if (!authUser) return;
@@ -120,16 +156,15 @@ function App() {
   }
 
   async function handleFormSaved(savedYear) {
-    closeForm();
-    if (savedYear !== year) {
-      setYear(savedYear);
-    } else {
+      closeForm();
+      if (year !== "ALL" && savedYear !== year) {
+        setYear(savedYear);
+      }
       await loadDashboard();
     }
-  }
 
-  async function handleDelete(performanceId, title) {
-    if (!window.confirm(`'${title}' 기록을 삭제할까요?`)) return;
+  async function handleDelete(performanceId, title, skipConfirm = false) {
+    if (!skipConfirm && !window.confirm(`'${title}' 기록을 삭제할까요?`)) return;
     try {
       await deletePerformance(performanceId);
       if (editingItem?.id === performanceId) {
@@ -168,8 +203,10 @@ function App() {
           <>
             {activeTab === "home" && (
               <KoreaTourMap
+                username={authUser.username}
                 nickname={authUser.nickname}
                 year={year}
+                availableYears={availableYears}
                 onYearChange={setYear}
                 performances={performances}
                 onOpenCreate={() => {
@@ -182,14 +219,21 @@ function App() {
             {activeTab === "log" && (
               <div className="tab-page">
                 <div className="tab-page-header">
-                  <h2>나의 관람 기록</h2>
+                  <h2>관람 로그 ({performances.length})</h2>
                   <select
                     className="year-pill-select"
                     value={year}
-                    onChange={(e) => setYear(Number(e.target.value))}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setYear(val === "ALL" ? "ALL" : Number(val));
+                    }}
                   >
-                    <option value={2026}>2026년 ▾</option>
-                    <option value={2025}>2025년 ▾</option>
+                    <option value="ALL">전체 ▾</option>
+                    {availableYears.map((y) => (
+                      <option key={y} value={y}>
+                        {y}년 ▾
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <PerformanceList
@@ -203,17 +247,20 @@ function App() {
             {activeTab === "report" && (
               <div className="tab-page">
                 <div className="tab-page-header">
-                  <h2>{year} 관람 리포트</h2>
+                  <h2>관람 리포트</h2>
                   <select
                     className="year-pill-select"
-                    value={year}
+                    value={reportYear}
                     onChange={(e) => setYear(Number(e.target.value))}
                   >
-                    <option value={2026}>2026년 ▾</option>
-                    <option value={2025}>2025년 ▾</option>
+                    {availableYears.map((y) => (
+                      <option key={y} value={y}>
+                        {y}년 ▾
+                      </option>
+                    ))}
                   </select>
                 </div>
-                <DashboardSummary year={year} summary={summary} />
+                <DashboardSummary year={reportYear} summary={summary} />
               </div>
             )}
 

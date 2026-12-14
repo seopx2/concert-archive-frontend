@@ -99,7 +99,7 @@ export async function fetchAnnualSummary(year) {
 }
 
 export async function fetchPerformances(year) {
-  const query = year ? `?year=${year}` : "";
+  const query = year && year !== "ALL" ? `?year=${year}` : "";
   const res = await fetch(`${API_BASE_URL}/performances/${query}`, {
     headers: getAuthHeaders(),
   });
