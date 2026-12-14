@@ -1001,3 +1001,365 @@ body {
     transform: rotate(360deg);
   }
 }
+
+/* =========================================================
+   모바일 앱 프레임 & 시안 디자인 시스템 (2차 시안 반영)
+   ========================================================= */
+body {
+  background-color: #e9eef5;
+}
+
+.mobile-shell {
+  max-width: 430px;
+  min-height: 100vh;
+  margin: 0 auto;
+  background-color: #e3ecf5;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 0 32px rgba(15, 23, 42, 0.08);
+}
+
+.mobile-content {
+  flex: 1;
+  padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  overflow-x: hidden;
+}
+
+.tab-page {
+  padding: 20px 16px 24px;
+}
+
+.tab-page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.tab-page-header h2 {
+  margin: 0;
+  font-size: 18px;
+  color: #1e3a5f;
+}
+
+.year-pill-select {
+  appearance: none;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #1e3a5f;
+  cursor: pointer;
+}
+
+/* --- 홈 투어 지도 화면 --- */
+.map-screen {
+  min-height: calc(100vh - 76px);
+  display: flex;
+  flex-direction: column;
+  padding: 20px 16px 12px;
+  position: relative;
+}
+
+.map-top-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.map-greeting {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #1e3a5f;
+}
+
+.map-canvas-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  padding: 8px 0 24px;
+}
+
+.korea-svg {
+  width: 100%;
+  max-width: 340px;
+  height: auto;
+  overflow: visible;
+}
+
+.region-shape {
+  fill: #f8fafc;
+  stroke: #cbd5e1;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  transition: fill 0.2s ease;
+}
+
+.region-shape.visited {
+  fill: #ffffff;
+  stroke: #94a3b8;
+  cursor: pointer;
+}
+
+.region-shape.visited:hover,
+.region-shape.selected {
+  fill: #dbeafe;
+  stroke: #1e3a5f;
+  stroke-width: 2;
+}
+
+/* 점프하는 졸라맨 애니메이션 */
+@keyframes stickmanJump {
+  0%,
+  100% {
+    transform: translateY(0) scaleY(1);
+  }
+  15% {
+    transform: translateY(2px) scaleY(0.88);
+  }
+  45% {
+    transform: translateY(-9px) scaleY(1.06);
+  }
+  75% {
+    transform: translateY(0) scaleY(0.95);
+  }
+}
+
+@keyframes shadowPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.22;
+  }
+  45% {
+    transform: scale(0.65);
+    opacity: 0.1;
+  }
+}
+
+.stickman-body {
+  animation: stickmanJump 1.6s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+
+.stickman-shadow {
+  animation: shadowPulse 1.6s ease-in-out infinite;
+  transform-origin: center center;
+}
+
+.map-empty-hint {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: #475569;
+  text-align: center;
+}
+
+/* 우측 하단 + 플로팅 버튼 */
+.fab-add-btn {
+  position: fixed;
+  bottom: calc(82px + env(safe-area-inset-bottom));
+  right: max(18px, calc(50vw - 195px));
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: none;
+  background: #1e3a5f;
+  color: #ffffff;
+  font-size: 26px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 16px rgba(30, 58, 95, 0.32);
+  cursor: pointer;
+  z-index: 20;
+}
+
+.fab-add-btn:hover {
+  background: #152a45;
+}
+
+/* --- 지역 상세 바텀시트 --- */
+.sheet-backdrop,
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 50;
+}
+
+.region-bottom-sheet {
+  width: 100%;
+  max-width: 430px;
+  max-height: 68vh;
+  background: #ffffff;
+  border-radius: 20px 20px 0 0;
+  padding: 10px 18px calc(24px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  box-shadow: 0 -8px 24px rgba(15, 23, 42, 0.16);
+}
+
+.sheet-handle {
+  width: 36px;
+  height: 4px;
+  background: #cbd5e1;
+  border-radius: 999px;
+  margin: 0 auto 12px;
+}
+
+.sheet-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.sheet-title {
+  margin: 0;
+  font-size: 16px;
+  color: #1e3a5f;
+}
+
+.sheet-sub {
+  font-size: 13px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.sheet-close-btn {
+  border: none;
+  background: transparent;
+  font-size: 18px;
+  color: #64748b;
+  cursor: pointer;
+}
+
+.sheet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sheet-ticket-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: #f8fafc;
+}
+
+.sheet-ticket-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: #0f172a;
+}
+
+.sheet-cat-badge {
+  background: #1e3a5f;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.sheet-ticket-meta {
+  margin: 4px 0 8px;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.sheet-ticket-bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.sheet-artist-pill {
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e3a5f;
+  background: #e2e8f0;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.sheet-price {
+  font-size: 14px;
+  color: #1e3a5f;
+}
+
+/* --- 등록/수정 모달 시트 --- */
+.modal-sheet-body {
+  width: 100%;
+  max-width: 430px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: #ffffff;
+  border-radius: 20px 20px 0 0;
+  padding: 16px 16px calc(24px + env(safe-area-inset-bottom));
+}
+
+.modal-sheet-body .form-card {
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+
+/* --- 하단 4탭 내비게이션 바 --- */
+.bottom-tab-bar {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 430px;
+  height: calc(64px + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  background: #ffffff;
+  border-top: 1px solid #cbd5e1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  z-index: 40;
+}
+
+.tab-nav-item {
+  border: none;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  color: #94a3b8;
+  cursor: pointer;
+}
+
+.tab-nav-item.active {
+  color: #1e3a5f;
+}
+
+.tab-icon {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.tab-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}

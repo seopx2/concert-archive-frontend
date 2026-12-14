@@ -8,14 +8,13 @@ import {
 } from "./api/archiveApi";
 import AuthScreen from "./components/AuthScreen";
 import DashboardSummary from "./components/DashboardSummary";
+import KoreaTourMap from "./components/KoreaTourMap";
 import PerformanceForm from "./components/PerformanceForm";
 import PerformanceList from "./components/PerformanceList";
 import UserBar from "./components/UserBar";
 import "./App.css";
-import ColdStartNotice from "./components/ColdStartNotice";
 
 function App() {
-  // 인증 상태 (새로고침 시에도 유지)
   const [authUser, setAuthUser] = useState(() => {
     const token = localStorage.getItem("access_token");
     const username = localStorage.getItem("username");
@@ -27,7 +26,9 @@ function App() {
   const [authError, setAuthError] = useState("");
   const [profile, setProfile] = useState(null);
 
-  // 대시보드 & 목록 상태
+  // 하단 4탭 상태: "home" | "log" | "report" | "my"
+  const [activeTab, setActiveTab] = useState("home");
+
   const [year, setYear] = useState(2026);
   const [summary, setSummary] = useState(null);
   const [performances, setPerformances] = useState([]);
@@ -35,7 +36,7 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  // 기록 추가 / 수정 폼 표시 상태
+  // 등록 / 수정 모달 상태
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
 
@@ -53,6 +54,7 @@ function App() {
       setProfile(null);
       setSummary(null);
       setPerformances([]);
+      setActiveTab("home");
       closeForm();
       setError("");
       setAuthError(expiredMessage);
@@ -115,7 +117,6 @@ function App() {
     setEditingItem(item);
     setError("");
     setIsFormOpen(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function handleFormSaved(savedYear) {
@@ -146,89 +147,153 @@ function App() {
 
   if (!authUser) {
     return (
-      <AuthScreen
-        authError={authError}
-        onClearError={() => setAuthError("")}
-        onSuccess={handleAuthSuccess}
-      />
+      <div className="mobile-shell">
+        <AuthScreen
+          authError={authError}
+          onClearError={() => setAuthError("")}
+          onSuccess={handleAuthSuccess}
+        />
+      </div>
     );
   }
 
   return (
-    <div className="container">
-      <UserBar
-        authUser={authUser}
-        profile={profile}
-        onNicknameUpdated={handleNicknameUpdated}
-        onError={setError}
-        onSessionExpired={handleSessionExpired}
-        onLogout={() => handleLogout("")}
-      />
+    <div className="mobile-shell">
+      <main className="mobile-content">
+        {error && <div className="error-box">⚠️ {error}</div>}
 
-      <header className="header">
-        <div>
-          <h1>공연 라이프 아카이브</h1>
-          <p className="subtitle">나의 관람 기록과 공연 소비 연말결산</p>
-        </div>
-        <div className="header-actions">
-          <select
-            className="year-select"
-            value={year}
-            onChange={(e) => setYear(Number(e.target.value))}
-          >
-            <option value={2026}>2026년 결산</option>
-            <option value={2025}>2025년 결산</option>
-          </select>
-          <button
-            type="button"
-            className="primary-btn"
-            onClick={() => {
-              if (isFormOpen) {
-                closeForm();
-              } else {
-                setEditingItem(null);
-                setIsFormOpen(true);
-              }
-            }}
-          >
-            {isFormOpen ? "닫기" : "+ 기록 추가"}
-          </button>
-        </div>
-      </header>
-
-      {error && (
-        <div className="error-box">
-          ⚠️ {error} (FastAPI 서버가 8000번 포트에서 켜져 있는지 확인해 주세요)
-        </div>
-      )}
-
-      {isFormOpen && (
-        <PerformanceForm
-          key={editingItem ? `edit-${editingItem.id}` : "create"}
-          editingItem={editingItem}
-          venues={venues}
-          onSaved={handleFormSaved}
-          onCancel={closeForm}
-          onError={setError}
-          onSessionExpired={handleSessionExpired}
-        />
-      )}
-
-      {loading ? (
-        <>
+        {loading && activeTab !== "home" ? (
           <p className="loading">데이터를 불러오는 중...</p>
-          <ColdStartNotice />
-        </>
-      ) : (
-        <>
-          <DashboardSummary year={year} summary={summary} />
-          <PerformanceList
-            performances={performances}
-            onEdit={handleEditClick}
-            onDelete={handleDelete}
-          />
-        </>
+        ) : (
+          <>
+            {activeTab === "home" && (
+              <KoreaTourMap
+                nickname={authUser.nickname}
+                year={year}
+                onYearChange={setYear}
+                performances={performances}
+                onOpenCreate={() => {
+                  setEditingItem(null);
+                  setIsFormOpen(true);
+                }}
+              />
+            )}
+
+            {activeTab === "log" && (
+              <div className="tab-page">
+                <div className="tab-page-header">
+                  <h2>나의 관람 기록</h2>
+                  <select
+                    className="year-pill-select"
+                    value={year}
+                    onChange={(e) => setYear(Number(e.target.value))}
+                  >
+                    <option value={2026}>2026년 ▾</option>
+                    <option value={2025}>2025년 ▾</option>
+                  </select>
+                </div>
+                <PerformanceList
+                  performances={performances}
+                  onEdit={handleEditClick}
+                  onDelete={handleDelete}
+                />
+              </div>
+            )}
+
+            {activeTab === "report" && (
+              <div className="tab-page">
+                <div className="tab-page-header">
+                  <h2>{year} 관람 리포트</h2>
+                  <select
+                    className="year-pill-select"
+                    value={year}
+                    onChange={(e) => setYear(Number(e.target.value))}
+                  >
+                    <option value={2026}>2026년 ▾</option>
+                    <option value={2025}>2025년 ▾</option>
+                  </select>
+                </div>
+                <DashboardSummary year={year} summary={summary} />
+              </div>
+            )}
+
+            {activeTab === "my" && (
+              <div className="tab-page">
+                <div className="tab-page-header">
+                  <h2>내 정보</h2>
+                </div>
+                <UserBar
+                  authUser={authUser}
+                  profile={profile}
+                  onNicknameUpdated={handleNicknameUpdated}
+                  onError={setError}
+                  onSessionExpired={handleSessionExpired}
+                  onLogout={() => handleLogout("")}
+                />
+              </div>
+            )}
+          </>
+        )}
+      </main>
+
+      {/* 기록 등록 / 수정 모달 */}
+      {isFormOpen && (
+        <div className="modal-backdrop" onClick={closeForm}>
+          <div
+            className="modal-sheet-body"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <PerformanceForm
+              key={editingItem ? `edit-${editingItem.id}` : "create"}
+              editingItem={editingItem}
+              venues={venues}
+              onSaved={handleFormSaved}
+              onCancel={closeForm}
+              onError={setError}
+              onSessionExpired={handleSessionExpired}
+            />
+          </div>
+        </div>
       )}
+
+      {/* 하단 4탭 내비게이션 바 */}
+      <nav className="bottom-tab-bar" aria-label="메인 메뉴">
+        <button
+          type="button"
+          className={`tab-nav-item ${activeTab === "home" ? "active" : ""}`}
+          onClick={() => setActiveTab("home")}
+        >
+          <span className="tab-icon">🏠</span>
+          <span className="tab-label">HOME</span>
+        </button>
+
+        <button
+          type="button"
+          className={`tab-nav-item ${activeTab === "log" ? "active" : ""}`}
+          onClick={() => setActiveTab("log")}
+        >
+          <span className="tab-icon">🎟️</span>
+          <span className="tab-label">LOG</span>
+        </button>
+
+        <button
+          type="button"
+          className={`tab-nav-item ${activeTab === "report" ? "active" : ""}`}
+          onClick={() => setActiveTab("report")}
+        >
+          <span className="tab-icon">📊</span>
+          <span className="tab-label">REPORT</span>
+        </button>
+
+        <button
+          type="button"
+          className={`tab-nav-item ${activeTab === "my" ? "active" : ""}`}
+          onClick={() => setActiveTab("my")}
+        >
+          <span className="tab-icon">👤</span>
+          <span className="tab-label">MY</span>
+        </button>
+      </nav>
     </div>
   );
 }
